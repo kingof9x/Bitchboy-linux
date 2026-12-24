@@ -1,0 +1,21 @@
+[package]
+name = "bitchboy-linux"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "bitchboy"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+log.workspace = true
+env_logger.workspace = true
+winit.workspace = true
+pollster.workspace = true
+clap.workspace = true
+wgpu.workspace = true
+bitchboy-media.workspace = true
+bitchboy-render.workspace = true

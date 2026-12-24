@@ -1,0 +1,55 @@
+name: PR test builds
+
+# After "Build and release" finishes for a pull request, put download links
+# for its test builds at the top of the PR and in a comment.
+on:
+  workflow_run:
+    workflows: ["Build and release"]
+    types: [requested, completed]
+
+permissions:
+  pull-requests: write
+  actions: read
+
+jobs:
+  links:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update PR with build status and links
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const run = context.payload.workflow_run;
+            const { owner, repo } = context.repo;
+            const prs = run.pull_requests.length
+              ? run.pull_requests
+              : (await github.rest.pulls.list({ owner, repo, state: 'open', head: `${owner}:${run.head_branch}` })).data;
+            if (!prs.length) return;
+            const runUrl = run.html_url;
+            let block;
+            if (context.payload.action === 'requested' || run.status !== 'completed') {
+              block = `⏳ **Building** test build for \`${run.head_sha.slice(0, 7)}\`… ([progress](${runUrl}))`;
+            } else if (run.conclusion === 'success') {
+              const arts = (await github.rest.actions.listWorkflowRunArtifacts({ owner, repo, run_id: run.id })).data.artifacts;
+              const links = arts.map(a => `- [${a.name}](https://github.com/${owner}/${repo}/actions/runs/${run.id}/artifacts/${a.id})`).join('\n');
+              block = `✅ **Test build ready** for \`${run.head_sha.slice(0, 7)}\` ([run](${runUrl}))\n${links}\n\nDownloads need you to be signed in to GitHub. Unzip, then extract the .tar.gz.`;
+            } else {
+              block = `❌ **Build failed** for \`${run.head_sha.slice(0, 7)}\`: ${run.conclusion} ([logs](${runUrl}))`;
+            }
+            const start = '<!-- test-build-status -->';
+            const end = '<!-- /test-build-status -->';
+            for (const pr of prs) {
+              const { data: full } = await github.rest.pulls.get({ owner, repo, pull_number: pr.number });
+              let body = full.body || '';
+              const section = `${start}\n${block}\n${end}`;
+              if (body.includes(start) && body.includes(end)) {
+                body = body.replace(new RegExp(`${start}[\\s\\S]*?${end}`), section);
+              } else {
+                body = `${section}\n\n${body}`;
+              }
+              await github.rest.pulls.update({ owner, repo, pull_number: pr.number, body });
+              if (run.status === 'completed' && run.conclusion === 'success') {
+                await github.rest.issues.createComment({ owner, repo, issue_number: pr.number, body: `🧪 Test builds\n\n${block}` });
+              }
+            }

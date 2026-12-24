@@ -1,0 +1,15 @@
+[package]
+name = "bitchboy-media"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+thiserror.workspace = true
+log.workspace = true
+snap.workspace = true
+rayon.workspace = true
+serde_json.workspace = true
+texture2ddecoder.workspace = true

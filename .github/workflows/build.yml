@@ -1,0 +1,126 @@
+name: Build and release
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version: 'next' = last release + 1, a number such as 0.1 = that version, empty = test build only"
+        required: false
+        default: next
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  check:
+    name: Lint and test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install ffmpeg and the Mesa software GPU (for decode and render tests)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends ffmpeg mesa-vulkan-drivers
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.name }}-${{ github.event_name == 'pull_request' && 'pr' || 'release' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            # Fast test build: optimised dependencies, quick to compile.
+            cargo build --profile pr-test
+            echo "BIN=target/pr-test/bitchboy" >> "$GITHUB_ENV"
+          else
+            cargo build --release
+            echo "BIN=target/release/bitchboy" >> "$GITHUB_ENV"
+          fi
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist/bitchboy
+          cp "$BIN" dist/bitchboy/
+          cp README.md dist/bitchboy/
+          tar -C dist -czf "dist/bitchboy-${{ matrix.name }}.tar.gz" bitchboy
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bitchboy-${{ matrix.name }}
+          path: dist/bitchboy-${{ matrix.name }}.tar.gz
+          retention-days: 14
+
+  build-passed:
+    name: Build passed
+    if: always()
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All jobs succeeded
+        run: |
+          [ "${{ needs.check.result }}" = "success" ] && [ "${{ needs.build.result }}" = "success" ]
+
+  release:
+    name: Release
+    if: github.event_name == 'workflow_dispatch' && inputs.version != ''
+    needs: [build-passed]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Work out the version
+        id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT: ${{ inputs.version }}
+        run: |
+          if [ "$INPUT" = "next" ]; then
+            last=$(gh release view --json tagName -q .tagName 2>/dev/null || true)
+            if [ -z "$last" ]; then
+              echo "No release exists yet. Run the workflow again and type a version such as 0.1." >&2
+              exit 1
+            fi
+            v=${last#v}
+            major=${v%%.*}; rest=${v#*.}; minor=${rest%%.*}
+            ver="$major.$((minor + 1))"
+          else
+            ver="${INPUT#v}"
+          fi
+          echo "tag=v$ver" >> "$GITHUB_OUTPUT"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ steps.ver.outputs.tag }}" dist/*.tar.gz --title "${{ steps.ver.outputs.tag }}" --generate-notes --target "${{ github.sha }}"
