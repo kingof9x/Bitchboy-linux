@@ -1,0 +1,60 @@
+// Draws one clip frame, letterboxed, over black.
+//
+// mode 0: plane 0 is RGB(A)
+// mode 1: plane 0 is scaled YCoCg (HAP Q)
+// mode 2: plane 0 is scaled YCoCg, plane 1 is alpha (HAP Q Alpha)
+// mode 3: plane 0 is a single alpha channel (HAP Alpha-Only)
+
+struct Uniforms {
+    // Half-size of the picture in clip space (1,1 = fill the output).
+    scale: vec2<f32>,
+    // Visible part of each plane (BC textures are padded to whole blocks).
+    uv0: vec2<f32>,
+    uv1: vec2<f32>,
+    mode: u32,
+    _pad: u32,
+};
+
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@group(0) @binding(1) var plane0: texture_2d<f32>;
+@group(0) @binding(2) var plane1: texture_2d<f32>;
+@group(0) @binding(3) var samp: sampler;
+
+struct VsOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn vs_main(@builtin(vertex_index) i: u32) -> VsOut {
+    // Triangle strip corners: (0,0) (1,0) (0,1) (1,1), y down.
+    let c = vec2<f32>(f32(i & 1u), f32(i >> 1u));
+    var out: VsOut;
+    out.pos = vec4<f32>((c.x * 2.0 - 1.0) * u.scale.x, (1.0 - c.y * 2.0) * u.scale.y, 0.0, 1.0);
+    out.uv = c;
+    return out;
+}
+
+fn ycocg_to_rgb(t: vec4<f32>) -> vec3<f32> {
+    let c = t - vec4<f32>(0.50196078431373, 0.50196078431373, 0.0, 0.0);
+    let scale = c.z * (255.0 / 8.0) + 1.0;
+    let co = c.x / scale;
+    let cg = c.y / scale;
+    let y = t.w;
+    return vec3<f32>(y + co - cg, y + cg, y - co - cg);
+}
+
+@fragment
+fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+    let a = textureSample(plane0, samp, in.uv * u.uv0);
+    let b = textureSample(plane1, samp, in.uv * u.uv1);
+    var rgb: vec3<f32>;
+    var alpha = 1.0;
+    switch u.mode {
+        case 1u: { rgb = ycocg_to_rgb(a); }
+        case 2u: { rgb = ycocg_to_rgb(a); alpha = b.r; }
+        case 3u: { rgb = vec3<f32>(a.r); }
+        default: { rgb = a.rgb; alpha = a.a; }
+    }
+    return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * alpha, 1.0);
+}

@@ -1,0 +1,37 @@
+[workspace]
+resolver = "3"
+members = ["crates/media", "crates/render", "app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+
+[workspace.dependencies]
+anyhow = "1"
+thiserror = "2"
+log = "0.4"
+env_logger = "0.11"
+snap = "1"
+rayon = "1"
+serde_json = "1"
+texture2ddecoder = "0.1"
+wgpu = "31"
+winit = "0.30"
+pollster = "0.4"
+bytemuck = { version = "1", features = ["derive"] }
+clap = { version = "4", features = ["derive"] }
+bitchboy-media = { path = "crates/media" }
+bitchboy-render = { path = "crates/render" }
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev]
+opt-level = 1
+
+# Used by PR test builds: fast to compile, fast enough to judge playback.
+[profile.pr-test]
+inherits = "dev"
+opt-level = 2
+debug = false
