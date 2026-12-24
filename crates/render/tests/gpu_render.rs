@@ -127,7 +127,12 @@ fn check(name: &str, format: &str, with_bc: bool) {
     // Compare RGB only; we draw alpha over black and output is opaque.
     let mut worst = 0u8;
     let mut total = 0u64;
-    for (o, r) in ours.chunks_exact(4).zip(reference.chunks_exact(4)) {
+    for (o, r) in ours
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(reference.as_chunks::<4>().0)
+    {
         let a = r[3] as f32 / 255.0;
         for c in 0..3 {
             let want = (r[c] as f32 * a).round() as u8;

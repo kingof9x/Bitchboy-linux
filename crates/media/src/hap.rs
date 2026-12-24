@@ -130,6 +130,14 @@ fn decode_texture(ty: u8, body: &[u8], width: u32, height: u32) -> Result<Textur
     })
 }
 
+fn le32_table(b: &[u8]) -> Vec<usize> {
+    let (words, _) = b.as_chunks::<4>();
+    words
+        .iter()
+        .map(|w| u32::from_le_bytes(*w) as usize)
+        .collect()
+}
+
 /// "Complex" storage: a decode-instructions section, then chunk data.
 fn decode_chunked(body: &[u8], want: usize) -> Result<Vec<u8>, HapError> {
     let (size, ty, hl) = section_header(body)?;
@@ -145,19 +153,8 @@ fn decode_chunked(body: &[u8], want: usize) -> Result<Vec<u8>, HapError> {
     for (t, b) in sections(instr)? {
         match t {
             0x02 => compressors = b,
-            0x03 => {
-                sizes = b
-                    .chunks_exact(4)
-                    .map(|c| u32::from_le_bytes(c.try_into().unwrap()) as usize)
-                    .collect()
-            }
-            0x04 => {
-                offsets = Some(
-                    b.chunks_exact(4)
-                        .map(|c| u32::from_le_bytes(c.try_into().unwrap()) as usize)
-                        .collect(),
-                )
-            }
+            0x03 => sizes = le32_table(b),
+            0x04 => offsets = Some(le32_table(b)),
             _ => {}
         }
     }
