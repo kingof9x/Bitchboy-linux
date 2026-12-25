@@ -238,6 +238,7 @@ mod tests {
         }
         fn decode(&mut self, index: usize) -> Result<Frame> {
             let p = TexturePlane {
+                padded: None,
                 format: TexFormat::Rgba8,
                 width: 1,
                 height: 1,

@@ -192,6 +192,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72503af1e72be411d74ca45cd6b309878fcb35354e252fc2a3a8bda3a97082a0"
 
 [[package]]
+name = "bitchboy-dxv"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "bitchboy-linux"
 version = "0.1.0"
 dependencies = [
@@ -211,6 +218,7 @@ name = "bitchboy-media"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bitchboy-dxv",
  "log",
  "rayon",
  "serde_json",

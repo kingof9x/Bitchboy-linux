@@ -2,7 +2,7 @@
 //!
 //! [`ClipRenderer`] draws into any texture view, so the same code serves a
 //! window today and Advanced Output slices later. HAP textures are uploaded
-//! still BC-compressed when the GPU supports it (every desktop GPU does);
+//! (and native DXV) still BC-compressed when the GPU supports it (every desktop GPU does);
 //! otherwise they are expanded on the CPU first.
 
 use bitchboy_media::{ColorMode, Frame, TexFormat, TexturePlane};
@@ -32,6 +32,7 @@ pub fn wgpu_format(f: TexFormat) -> wgpu::TextureFormat {
         TexFormat::Bc1 => W::Bc1RgbaUnorm,
         TexFormat::Bc3 | TexFormat::Bc3YCoCg => W::Bc3RgbaUnorm,
         TexFormat::Bc4 => W::Bc4RUnorm,
+        TexFormat::Bc5 => W::Bc5RgUnorm,
         TexFormat::Bc7 => W::Bc7RgbaUnorm,
         TexFormat::Bc6hUfloat => W::Bc6hRgbUfloat,
         TexFormat::Bc6hSfloat => W::Bc6hRgbFloat,
@@ -263,6 +264,9 @@ impl ClipRenderer {
             ColorMode::YCoCg => 1,
             ColorMode::YCoCgAlpha => 2,
             ColorMode::AlphaOnly => 3,
+            ColorMode::Premultiplied => 4,
+            ColorMode::YCoCgPlanar => 5,
+            ColorMode::YCoCgPlanarAlpha => 6,
         };
         let u = Uniforms {
             scale: fit_scale(self.frame_size, target_size),

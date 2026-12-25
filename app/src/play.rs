@@ -364,7 +364,7 @@ impl ApplicationHandler for App {
         match Gpu::new(el, window.clone(), !self.args.no_vsync) {
             Ok(gpu) => {
                 log::info!(
-                    "GPU: {} | HAP textures: {} | present mode {:?}",
+                    "GPU: {} | HAP and DXV textures: {} | present mode {:?}",
                     gpu.adapter_name,
                     if gpu.renderer.bc_supported() {
                         "uploaded compressed"

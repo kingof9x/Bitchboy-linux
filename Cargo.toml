@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/media", "crates/render", "app"]
+members = ["crates/dxv", "crates/media", "crates/render", "app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -21,6 +21,7 @@ winit = "0.30"
 pollster = "0.4"
 bytemuck = { version = "1", features = ["derive"] }
 clap = { version = "4", features = ["derive"] }
+bitchboy-dxv = { path = "crates/dxv" }
 bitchboy-media = { path = "crates/media" }
 bitchboy-render = { path = "crates/render" }
 

@@ -1,6 +1,6 @@
 //! bitchboy: Linux-native clip player for the Bitchboy controller.
 //!
-//! Milestone 1: play HAP (and, through ffmpeg, DXV and anything else)
+//! Milestone 1: play HAP and DXV natively (and anything else through ffmpeg)
 //! fullscreen at the display's refresh rate.
 
 mod play;

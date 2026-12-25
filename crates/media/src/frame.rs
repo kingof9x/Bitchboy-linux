@@ -9,8 +9,11 @@ pub enum TexFormat {
     Bc3,
     /// Scaled YCoCg stored in DXT5 (HAP Q); needs a colour conversion in the shader.
     Bc3YCoCg,
-    /// RGTC1 / BC4 single channel (HAP Alpha-Only, alpha plane of HAP Q Alpha).
+    /// RGTC1 / BC4 single channel (HAP Alpha-Only, alpha plane of HAP Q Alpha,
+    /// DXV high-quality luma).
     Bc4,
+    /// RGTC2 / BC5 two channels (DXV high-quality Co/Cg, or luma+alpha).
+    Bc5,
     /// BPTC / BC7 RGBA (HAP R).
     Bc7,
     /// BC6H unsigned float (HAP HDR).
@@ -49,19 +52,26 @@ impl TexFormat {
     }
 }
 
-/// One texture of a frame. BC data covers the size rounded up to 4.
+/// One texture of a frame. BC data covers the size rounded up to 4, or
+/// `padded` when the codec pads further (DXV pads widths to 16).
 #[derive(Debug, Clone)]
 pub struct TexturePlane {
     pub format: TexFormat,
+    /// Visible size of this plane.
     pub width: u32,
     pub height: u32,
+    /// Size of the stored texture, when larger than `width`/`height`
+    /// rounded up to whole blocks.
+    pub padded: Option<(u32, u32)>,
     pub data: Vec<u8>,
 }
 
 impl TexturePlane {
     /// Texture size actually stored (BC rounds up to whole blocks).
     pub fn stored_size(&self) -> (u32, u32) {
-        if self.format.is_block_compressed() {
+        if let Some(p) = self.padded {
+            p
+        } else if self.format.is_block_compressed() {
             (self.width.div_ceil(4) * 4, self.height.div_ceil(4) * 4)
         } else {
             (self.width, self.height)
@@ -69,7 +79,8 @@ impl TexturePlane {
     }
 
     /// Decode BC data on the CPU, for GPUs without BC texture support.
-    /// Returns a BGRA8 plane of the stored (block-padded) size.
+    /// Returns a BGRA8 plane covering the stored (padded) size, with the
+    /// same visible size.
     pub fn to_bgra8(&self) -> Option<TexturePlane> {
         use texture2ddecoder as t2d;
         if !self.format.is_block_compressed() {
@@ -82,6 +93,7 @@ impl TexturePlane {
             TexFormat::Bc1 => t2d::decode_bc1(&self.data, w_, h_, &mut px),
             TexFormat::Bc3 | TexFormat::Bc3YCoCg => t2d::decode_bc3(&self.data, w_, h_, &mut px),
             TexFormat::Bc4 => t2d::decode_bc4(&self.data, w_, h_, &mut px),
+            TexFormat::Bc5 => t2d::decode_bc5(&self.data, w_, h_, &mut px),
             TexFormat::Bc7 => t2d::decode_bc7(&self.data, w_, h_, &mut px),
             TexFormat::Bc6hUfloat => t2d::decode_bc6(&self.data, w_, h_, &mut px, false),
             TexFormat::Bc6hSfloat => t2d::decode_bc6(&self.data, w_, h_, &mut px, true),
@@ -91,8 +103,9 @@ impl TexturePlane {
         let data = px.iter().flat_map(|p| p.to_le_bytes()).collect();
         Some(TexturePlane {
             format: TexFormat::Bgra8,
-            width: w,
-            height: h,
+            width: self.width,
+            height: self.height,
+            padded: Some((w, h)),
             data,
         })
     }
@@ -109,6 +122,14 @@ pub enum ColorMode {
     YCoCgAlpha,
     /// Plane 0 is a single alpha channel (HAP Alpha-Only).
     AlphaOnly,
+    /// Plane 0 is RGB already multiplied by alpha (DXV with alpha).
+    Premultiplied,
+    /// Plane 0 is luma (R), plane 1 is half-size Co (R) and Cg (G)
+    /// (DXV high quality).
+    YCoCgPlanar,
+    /// Plane 0 is luma (R) and alpha (G), plane 1 is half-size Co (R) and
+    /// Cg (G) (DXV high quality with alpha).
+    YCoCgPlanarAlpha,
 }
 
 /// A decoded video frame ready for upload.
@@ -131,6 +152,22 @@ impl Frame {
             [p, _] if p.format == TexFormat::Bc3YCoCg => ColorMode::YCoCgAlpha,
             _ => ColorMode::Rgba,
         };
+        Self {
+            index,
+            width,
+            height,
+            color,
+            planes,
+        }
+    }
+
+    pub fn with_color(
+        index: usize,
+        width: u32,
+        height: u32,
+        color: ColorMode,
+        planes: Vec<TexturePlane>,
+    ) -> Self {
         Self {
             index,
             width,

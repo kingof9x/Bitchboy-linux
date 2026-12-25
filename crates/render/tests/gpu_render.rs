@@ -1,11 +1,14 @@
 //! Render HAP frames on a real (or software) GPU and compare the picture
 //! with ffmpeg's decode. Skipped when there is no GPU adapter or no ffmpeg,
 //! so it runs on a desktop or with Mesa's lavapipe installed.
+//!
+//! DXV: the DXT1 clips in `crates/media/tests/data`, plus every `.mov` in
+//! `DXV_SAMPLES` when set (see `crates/media/tests/dxv_vs_ffmpeg.rs`).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use bitchboy_media::open_clip;
+use bitchboy_media::{open_clip, probe_clip};
 use bitchboy_render::ClipRenderer;
 
 const W: u32 = 256;
@@ -58,15 +61,15 @@ fn device(with_bc: bool) -> Option<(wgpu::Device, wgpu::Queue)> {
     .ok()
 }
 
-fn render(dev: &wgpu::Device, queue: &wgpu::Queue, clip: &Path) -> Vec<u8> {
+fn render(dev: &wgpu::Device, queue: &wgpu::Queue, clip: &Path, (w, h): (u32, u32)) -> Vec<u8> {
     let mut renderer = ClipRenderer::new(dev, wgpu::TextureFormat::Rgba8Unorm);
     let frame = open_clip(clip).unwrap().decode(0).unwrap();
     renderer.upload(dev, queue, &frame);
     let target = dev.create_texture(&wgpu::TextureDescriptor {
         label: None,
         size: wgpu::Extent3d {
-            width: W,
-            height: H,
+            width: w,
+            height: h,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
@@ -77,28 +80,30 @@ fn render(dev: &wgpu::Device, queue: &wgpu::Queue, clip: &Path) -> Vec<u8> {
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
+    // Copies need rows padded to 256 bytes.
+    let row = (w * 4).div_ceil(256) * 256;
     let readback = dev.create_buffer(&wgpu::BufferDescriptor {
         label: None,
-        size: (W * H * 4) as u64,
+        size: (row * h) as u64,
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
     let view = target.create_view(&Default::default());
     let mut enc = dev.create_command_encoder(&Default::default());
-    renderer.draw(queue, &mut enc, &view, (W, H));
+    renderer.draw(queue, &mut enc, &view, (w, h));
     enc.copy_texture_to_buffer(
         target.as_image_copy(),
         wgpu::TexelCopyBufferInfo {
             buffer: &readback,
             layout: wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(W * 4),
-                rows_per_image: Some(H),
+                bytes_per_row: Some(row),
+                rows_per_image: Some(h),
             },
         },
         wgpu::Extent3d {
-            width: W,
-            height: H,
+            width: w,
+            height: h,
             depth_or_array_layers: 1,
         },
     );
@@ -107,7 +112,11 @@ fn render(dev: &wgpu::Device, queue: &wgpu::Queue, clip: &Path) -> Vec<u8> {
         .slice(..)
         .map_async(wgpu::MapMode::Read, |r| r.unwrap());
     dev.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    readback.slice(..).get_mapped_range().unwrap().to_vec()
+    let mapped = readback.slice(..).get_mapped_range().unwrap();
+    mapped
+        .chunks(row as usize)
+        .flat_map(|r| r[..(w * 4) as usize].to_vec())
+        .collect()
 }
 
 fn check(name: &str, format: &str, with_bc: bool) {
@@ -121,9 +130,16 @@ fn check(name: &str, format: &str, with_bc: bool) {
         eprintln!("ffmpeg not available; skipping {name}");
         return;
     };
-    let reference = ffmpeg_rgba(&clip);
-    let ours = render(&dev, &queue, &clip);
+    compare(name, &dev, &queue, &clip);
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// Render the clip's first frame at its own size and compare with ffmpeg.
+fn compare(name: &str, dev: &wgpu::Device, queue: &wgpu::Queue, clip: &Path) {
+    let info = probe_clip(clip).unwrap();
+    let (w, h) = (info.width, info.height);
+    let reference = ffmpeg_rgba(clip);
+    let ours = render(dev, queue, clip, (w, h));
     // Compare RGB only; we draw alpha over black and output is opaque.
     let mut worst = 0u8;
     let mut total = 0u64;
@@ -141,7 +157,7 @@ fn check(name: &str, format: &str, with_bc: bool) {
             total += d as u64;
         }
     }
-    let mean = total as f64 / (W * H * 3) as f64;
+    let mean = total as f64 / (w * h * 3) as f64;
     assert!(
         mean < 1.0 && worst <= 8,
         "{name}: mean diff {mean:.2}, worst {worst}"
@@ -166,4 +182,45 @@ fn hap_alpha_on_gpu() {
 #[test]
 fn hap_q_cpu_fallback() {
     check("hapq-cpu", "hap_q", false);
+}
+
+fn dxv_clips() -> Vec<PathBuf> {
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../media/tests/data");
+    let mut clips = vec![
+        data.join("dxv-dxt1-200x116.mov"),
+        data.join("dxv-dxt1-70x38.mov"),
+    ];
+    if let Some(dir) = std::env::var_os("DXV_SAMPLES") {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("mov")) {
+                clips.push(p);
+            }
+        }
+    }
+    clips
+}
+
+fn check_dxv(with_bc: bool) {
+    let Some((dev, queue)) = device(with_bc) else {
+        eprintln!("no suitable GPU adapter; skipping DXV");
+        return;
+    };
+    if Command::new("ffmpeg").arg("-version").output().is_err() {
+        eprintln!("ffmpeg not available; skipping DXV");
+        return;
+    }
+    for clip in dxv_clips() {
+        compare(&clip.display().to_string(), &dev, &queue, &clip);
+    }
+}
+
+#[test]
+fn dxv_on_gpu() {
+    check_dxv(true);
+}
+
+#[test]
+fn dxv_cpu_fallback() {
+    check_dxv(false);
 }

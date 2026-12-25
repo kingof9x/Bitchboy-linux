@@ -13,3 +13,4 @@ snap.workspace = true
 rayon.workspace = true
 serde_json.workspace = true
 texture2ddecoder.workspace = true
+bitchboy-dxv.workspace = true

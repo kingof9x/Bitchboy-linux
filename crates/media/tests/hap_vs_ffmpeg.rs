@@ -53,7 +53,7 @@ fn ours_rgba(path: &Path) -> (Vec<u8>, ColorMode) {
     let frame = src.decode(0).unwrap();
     let plane = frame.planes[0].to_bgra8().unwrap();
     let (w, h) = (frame.width as usize, frame.height as usize);
-    let sw = plane.width as usize;
+    let sw = plane.stored_size().0 as usize;
     let mut out = Vec::with_capacity(w * h * 4);
     for y in 0..h {
         for x in 0..w {

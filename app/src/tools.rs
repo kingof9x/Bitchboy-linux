@@ -40,7 +40,7 @@ pub fn probe(paths: &[PathBuf]) -> Result<()> {
         }
     }
     println!(
-        "\n{} clips, {} HAP (GPU direct), {} through ffmpeg.",
+        "\n{} clips, {} HAP or DXV (GPU direct), {} through ffmpeg.",
         clips.len(),
         native,
         clips.len() - native
