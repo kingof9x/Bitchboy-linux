@@ -119,7 +119,6 @@ fn render(dev: &wgpu::Device, queue: &wgpu::Queue, clip: &Path, (w, h): (u32, u3
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
-        texture_binding_view_dimension: None,
     });
     // Copies need rows padded to 256 bytes.
     let row = (w * 4).div_ceil(256) * 256;

@@ -128,7 +128,7 @@ impl Gpu {
             .formats
             .iter()
             .copied()
-            .find(|f| !f.has_srgb_suffix())
+            .find(|f| !f.is_srgb())
             .or_else(|| caps.formats.first().copied())
             .ok_or_else(|| anyhow!("surface has no formats"))?;
         let present_mode = if vsync {

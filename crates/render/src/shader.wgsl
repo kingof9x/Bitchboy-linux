@@ -15,7 +15,8 @@ struct Uniforms {
     uv0: vec2<f32>,
     uv1: vec2<f32>,
     mode: u32,
-    _pad: u32,
+    // Bit 0: layer output, keep premultiplied alpha.
+    flags: u32,
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -69,5 +70,12 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         case 6u: { rgb = planar_ycocg_to_rgb(a.r, b); alpha = a.g; }
         default: { rgb = a.rgb; alpha = a.a; }
     }
-    return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * alpha, 1.0);
+    let out = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * alpha;
+    if (u.flags & 1u) != 0u {
+        // Premultiplied: DXV with alpha is already, so its alpha comes from a.a.
+        var a_out = alpha;
+        if u.mode == 4u { a_out = a.a; }
+        return vec4<f32>(out, a_out);
+    }
+    return vec4<f32>(out, 1.0);
 }

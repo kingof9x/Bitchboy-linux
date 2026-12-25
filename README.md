@@ -37,6 +37,31 @@ sudo pacman -S ffmpeg          # Arch
 
 ## Use
 
+### The interface
+
+```sh
+./bitchboy ~/Videos/VJ                # open the interface with this clip folder
+./bitchboy                            # open it with the last folder and grid
+```
+
+Two windows open:
+
+- **Control window.** The library of clips on the left, a clip grid of 4
+  layers by 8 columns in the middle, and the output preview on the right.
+  Drag clips from the library onto slots (or press **Fill empty slots**),
+  click a slot to play it on its layer, and click a **Column** button (or press
+  **1** to **8**) to play that column on every layer. Each layer has opacity,
+  a blend mode (Normal, Add, Multiply, Screen), **B** for bypass and **Stop**.
+  Layer 1 is at the bottom of the stack. **Esc** stops everything. Right-click
+  a slot to remove its clip, drag a slot to move it.
+- **Output window.** The composition. Pick a display under **Show on** to make
+  it fullscreen there, or press **F** in it; **Esc** puts it back in a window.
+
+The grid, layer settings and clip folder are saved in
+`~/.config/bitchboy/deck.json`.
+
+### Single-clip player and tools
+
 ```sh
 ./bitchboy probe ~/Videos/VJ          # codec, size, fps of every clip
 ./bitchboy play ~/Videos/VJ           # play every clip in a folder, fullscreen

@@ -8,7 +8,8 @@ focused subset of Resolume (clip grid, layers, effects, Advanced Output).
 - `crates/dxv`: DXV frame decompressor, a port of FFmpeg's `dxv.c` (LGPL-2.1-or-later; keep it a separate crate).
 - `crates/media`: QuickTime demuxer, HAP decoder, native DXV source, ffmpeg fallback decoder, looping clip player (no GPU).
 - `crates/render`: wgpu renderer that uploads frames (HAP stays BC-compressed) and draws them into any texture view.
-- `app`: the `bitchboy` binary (`play`, `probe`, `bench`, `displays`).
+- `crates/render` also has the layer compositor (blend modes, opacity, master) and the output blitter.
+- `app`: the `bitchboy` binary. With no command it opens the egui interface (`ui.rs`, grid state in `deck.rs`); also `play`, `probe`, `bench`, `displays`.
 
 ## GitHub workflow
 
