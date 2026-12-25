@@ -128,7 +128,7 @@ impl Gpu {
             .formats
             .iter()
             .copied()
-            .find(|f| !f.has_srgb_suffix())
+            .find(|f| !f.is_srgb())
             .or_else(|| caps.formats.first().copied())
             .ok_or_else(|| anyhow!("surface has no formats"))?;
         let present_mode = if vsync {
@@ -364,7 +364,7 @@ impl ApplicationHandler for App {
         match Gpu::new(el, window.clone(), !self.args.no_vsync) {
             Ok(gpu) => {
                 log::info!(
-                    "GPU: {} | HAP textures: {} | present mode {:?}",
+                    "GPU: {} | HAP and DXV textures: {} | present mode {:?}",
                     gpu.adapter_name,
                     if gpu.renderer.bc_supported() {
                         "uploaded compressed"

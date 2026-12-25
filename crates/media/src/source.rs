@@ -1,4 +1,4 @@
-//! Clip sources: HAP read natively, everything else through ffmpeg.
+//! Clip sources: HAP and DXV read natively, everything else through ffmpeg.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -6,6 +6,7 @@ use std::process::{Child, ChildStdout, Command, Stdio};
 
 use anyhow::{Context, Result, anyhow, bail};
 
+use crate::dxv;
 use crate::frame::{Frame, TexFormat, TexturePlane};
 use crate::hap;
 use crate::mov::MovFile;
@@ -22,7 +23,7 @@ pub struct ClipInfo {
     pub height: u32,
     pub fps: f64,
     pub frame_count: usize,
-    /// True when frames go to the GPU still compressed (HAP).
+    /// True when frames go to the GPU still compressed (HAP, native DXV).
     pub gpu_native: bool,
 }
 
@@ -52,6 +53,15 @@ pub fn open_clip(path: &Path) -> Result<Box<dyn VideoSource>> {
     {
         return Ok(Box::new(HapSource::new(path, mov)?));
     }
+    if let Ok(mov) = MovFile::open(path)
+        && dxv::is_dxv_fourcc(&mov.track.fourcc)
+        && !dxv::forced_to_ffmpeg()
+    {
+        match dxv::DxvSource::new(path, mov) {
+            Ok(s) => return Ok(Box::new(s)),
+            Err(e) => log::warn!("{}: {e:#}; using ffmpeg instead", path.display()),
+        }
+    }
     Ok(Box::new(FfmpegSource::open(path)?))
 }
 
@@ -61,6 +71,13 @@ pub fn probe_clip(path: &Path) -> Result<ClipInfo> {
         && hap::is_hap_fourcc(&mov.track.fourcc)
     {
         return Ok(hap_info(path, &mov));
+    }
+    if let Ok(mut mov) = MovFile::open(path)
+        && dxv::is_dxv_fourcc(&mov.track.fourcc)
+        && !dxv::forced_to_ffmpeg()
+        && let Ok(info) = dxv::dxv_info(path, &mut mov)
+    {
+        return Ok(info);
     }
     ffprobe(path)
 }
@@ -258,6 +275,7 @@ impl VideoSource for FfmpegSource {
             self.standby = self.start_process(0).ok();
         }
         let plane = TexturePlane {
+            padded: None,
             format: TexFormat::Rgba8,
             width: self.info.width,
             height: self.info.height,

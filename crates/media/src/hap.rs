@@ -123,6 +123,7 @@ fn decode_texture(ty: u8, body: &[u8], width: u32, height: u32) -> Result<Textur
         });
     }
     Ok(TexturePlane {
+        padded: None,
         format,
         width,
         height,

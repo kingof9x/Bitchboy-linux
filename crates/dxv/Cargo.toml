@@ -1,0 +1,11 @@
+[package]
+name = "bitchboy-dxv"
+description = "Resolume DXV frame decompressor (a Rust port of FFmpeg's DXV decoder)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "LGPL-2.1-or-later"
+publish = false
+
+[dependencies]
+thiserror.workspace = true

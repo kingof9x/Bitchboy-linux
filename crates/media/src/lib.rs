@@ -1,9 +1,10 @@
 //! Clip reading and decoding for bitchboy-linux.
 //!
-//! HAP clips are read natively and handed to the GPU still compressed.
-//! Every other codec, DXV included for now, goes through an `ffmpeg` child
-//! process and arrives as RGBA.
+//! HAP and DXV clips are read natively and handed to the GPU still
+//! compressed. Every other codec goes through an `ffmpeg` child process and
+//! arrives as RGBA.
 
+pub mod dxv;
 pub mod frame;
 pub mod hap;
 pub mod mov;

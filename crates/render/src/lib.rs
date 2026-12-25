@@ -2,7 +2,7 @@
 //!
 //! [`ClipRenderer`] draws into any texture view, so the same code serves a
 //! window today and Advanced Output slices later. HAP textures are uploaded
-//! still BC-compressed when the GPU supports it (every desktop GPU does);
+//! (and native DXV) still BC-compressed when the GPU supports it (every desktop GPU does);
 //! otherwise they are expanded on the CPU first.
 
 use bitchboy_media::{ColorMode, Frame, TexFormat, TexturePlane};
@@ -15,7 +15,8 @@ struct Uniforms {
     uv0: [f32; 2],
     uv1: [f32; 2],
     mode: u32,
-    _pad: u32,
+    /// Bit 0: layer output (premultiplied alpha, transparent outside the picture).
+    flags: u32,
 }
 
 struct PlaneTex {
@@ -25,6 +26,12 @@ struct PlaneTex {
     size: (u32, u32),
 }
 
+/// Texture format of layers, the composition and thumbnails.
+pub const LAYER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+mod compositor;
+pub use compositor::{BlendMode, Blitter, Compositor, LayerInput, OffscreenTarget};
+
 /// Map a decoder texture format to a wgpu one.
 pub fn wgpu_format(f: TexFormat) -> wgpu::TextureFormat {
     use wgpu::TextureFormat as W;
@@ -32,6 +39,7 @@ pub fn wgpu_format(f: TexFormat) -> wgpu::TextureFormat {
         TexFormat::Bc1 => W::Bc1RgbaUnorm,
         TexFormat::Bc3 | TexFormat::Bc3YCoCg => W::Bc3RgbaUnorm,
         TexFormat::Bc4 => W::Bc4RUnorm,
+        TexFormat::Bc5 => W::Bc5RgUnorm,
         TexFormat::Bc7 => W::Bc7RgbaUnorm,
         TexFormat::Bc6hUfloat => W::Bc6hRgbUfloat,
         TexFormat::Bc6hSfloat => W::Bc6hRgbFloat,
@@ -67,6 +75,8 @@ pub struct ClipRenderer {
     frame_size: (u32, u32),
     uv: [[f32; 2]; 2],
     bc_supported: bool,
+    /// Draw as a layer: keep alpha and clear to transparent.
+    layer: bool,
 }
 
 impl ClipRenderer {
@@ -174,7 +184,28 @@ impl ClipRenderer {
             frame_size: (0, 0),
             uv: [[1.0, 1.0]; 2],
             bc_supported,
+            layer: false,
         }
+    }
+
+    /// A renderer for one composition layer: draws into an
+    /// [`LAYER_FORMAT`] texture with premultiplied alpha and leaves the
+    /// area outside the picture transparent.
+    pub fn new_layer(device: &wgpu::Device) -> Self {
+        let mut r = Self::new(device, LAYER_FORMAT);
+        r.layer = true;
+        r
+    }
+
+    /// True once a frame has been uploaded.
+    pub fn has_frame(&self) -> bool {
+        self.bind_group.is_some()
+    }
+
+    /// Forget the current frame (draws nothing until the next upload).
+    pub fn clear(&mut self) {
+        self.bind_group = None;
+        self.planes = [None, None];
     }
 
     /// True when HAP frames go to the GPU without CPU decompression.
@@ -250,7 +281,8 @@ impl ClipRenderer {
         })
     }
 
-    /// Clear `view` to black and draw the current frame fitted inside it.
+    /// Clear `view` (to black, or transparent for a layer renderer) and draw
+    /// the current frame fitted inside it.
     pub fn draw(
         &self,
         queue: &wgpu::Queue,
@@ -263,13 +295,16 @@ impl ClipRenderer {
             ColorMode::YCoCg => 1,
             ColorMode::YCoCgAlpha => 2,
             ColorMode::AlphaOnly => 3,
+            ColorMode::Premultiplied => 4,
+            ColorMode::YCoCgPlanar => 5,
+            ColorMode::YCoCgPlanarAlpha => 6,
         };
         let u = Uniforms {
             scale: fit_scale(self.frame_size, target_size),
             uv0: self.uv[0],
             uv1: self.uv[1],
             mode,
-            _pad: 0,
+            flags: self.layer as u32,
         };
         queue.write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&u));
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -279,7 +314,11 @@ impl ClipRenderer {
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    load: wgpu::LoadOp::Clear(if self.layer {
+                        wgpu::Color::TRANSPARENT
+                    } else {
+                        wgpu::Color::BLACK
+                    }),
                     store: wgpu::StoreOp::Store,
                 },
             })],
@@ -310,7 +349,6 @@ fn create_plane(device: &wgpu::Device, format: wgpu::TextureFormat, size: (u32, 
         format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
-        texture_binding_view_dimension: None,
     });
     let view = texture.create_view(&Default::default());
     PlaneTex {

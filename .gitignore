@@ -2,3 +2,4 @@
 /dist
 *.mov
 *.mp4
+!crates/media/tests/data/*.mov

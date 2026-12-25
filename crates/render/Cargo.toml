@@ -11,6 +11,7 @@ log.workspace = true
 wgpu.workspace = true
 bytemuck.workspace = true
 bitchboy-media.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 pollster.workspace = true

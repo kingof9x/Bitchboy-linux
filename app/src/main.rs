@@ -1,10 +1,12 @@
 //! bitchboy: Linux-native clip player for the Bitchboy controller.
 //!
-//! Milestone 1: play HAP (and, through ffmpeg, DXV and anything else)
+//! Milestone 1: play HAP and DXV natively (and anything else through ffmpeg)
 //! fullscreen at the display's refresh rate.
 
+mod deck;
 mod play;
 mod tools;
+mod ui;
 
 use std::path::PathBuf;
 
@@ -19,11 +21,15 @@ use clap::{Parser, Subcommand};
 )]
 struct Cli {
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
+    #[command(flatten)]
+    ui: ui::UiArgs,
 }
 
 #[derive(Subcommand)]
 enum Command {
+    /// Open the interface (the default when no command is given).
+    Ui(ui::UiArgs),
     /// Play clips fullscreen. Give files or folders (folders are searched for videos).
     Play(play::PlayArgs),
     /// Show the codec, size, frame rate and length of each clip.
@@ -52,14 +58,17 @@ fn main() -> Result<()> {
     )
     .format_timestamp(None)
     .init();
-    match Cli::parse().command {
-        Command::Play(args) => play::run(args),
-        Command::Probe { paths } => tools::probe(&paths),
-        Command::Bench {
+    let cli = Cli::parse();
+    match cli.command {
+        None => ui::run(cli.ui),
+        Some(Command::Ui(args)) => ui::run(args),
+        Some(Command::Play(args)) => play::run(args),
+        Some(Command::Probe { paths }) => tools::probe(&paths),
+        Some(Command::Bench {
             paths,
             frames,
             cpu_expand,
-        } => tools::bench(&paths, frames, cpu_expand),
-        Command::Displays => play::list_displays(),
+        }) => tools::bench(&paths, frames, cpu_expand),
+        Some(Command::Displays) => play::list_displays(),
     }
 }
