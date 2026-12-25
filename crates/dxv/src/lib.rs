@@ -291,11 +291,11 @@ pub fn decode_frame(frame: &[u8], width: u32, height: u32) -> Result<DxvFrame, D
 }
 
 /// LZF, as FFmpeg's `ff_lzf_uncompress`: literal runs and back references,
-/// never more than the texture size.
+/// stopping once the texture is full or fewer than 3 input bytes are left.
 fn lzf_decompress(src: &[u8], want: usize) -> Result<Vec<u8>, DxvError> {
-    let mut out = Vec::with_capacity(want);
+    let mut out = Vec::with_capacity(want + 264);
     let mut i = 0;
-    while i < src.len() {
+    while src.len() - i > 2 && out.len() < want {
         let s = src[i] as usize;
         i += 1;
         if s < 1 << 5 {
@@ -304,24 +304,21 @@ fn lzf_decompress(src: &[u8], want: usize) -> Result<Vec<u8>, DxvError> {
             out.extend_from_slice(lit);
             i += l;
         } else {
-            let mut l = s >> 5;
-            if l == 7 {
-                l += *src.get(i).ok_or(DxvError::Invalid)? as usize;
+            let mut l = 2 + (s >> 5);
+            if l == 9 {
+                l += src.get(i).copied().unwrap_or(0) as usize;
                 i += 1;
             }
-            let off = ((s & 0x1f) << 8) + *src.get(i).ok_or(DxvError::Invalid)? as usize + 1;
+            let off = ((s & 0x1f) << 8) + 1 + src.get(i).copied().unwrap_or(0) as usize;
             i += 1;
             if off > out.len() {
                 return Err(DxvError::Invalid);
             }
             let start = out.len() - off;
-            for k in 0..l + 2 {
+            for k in 0..l {
                 let b = out[start + k];
                 out.push(b);
             }
-        }
-        if out.len() > want {
-            return Err(DxvError::Invalid);
         }
     }
     out.resize(want, 0);
@@ -1126,7 +1123,8 @@ mod tests {
     #[test]
     fn lzf_round_trip() {
         // "abc" literal, then a back reference of 6 bytes at distance 3.
-        let src = [2, b'a', b'b', b'c', (4 << 5), 2];
+        // FFmpeg stops with 2 bytes left, so real streams end with padding.
+        let src = [2, b'a', b'b', b'c', (4 << 5), 2, 0];
         assert_eq!(lzf_decompress(&src, 9).unwrap(), b"abcabcabc");
     }
 

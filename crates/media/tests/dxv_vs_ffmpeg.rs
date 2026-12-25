@@ -157,6 +157,7 @@ fn dxv_samples_match_ffmpeg() {
     for e in std::fs::read_dir(dir).unwrap() {
         let p = e.unwrap().path();
         if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("mov")) {
+            eprintln!("checking {}", p.display());
             let mode = compare_clip(&p);
             eprintln!("{}: {mode:?} matches ffmpeg", p.display());
             n += 1;

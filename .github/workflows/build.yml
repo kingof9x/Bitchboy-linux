@@ -38,6 +38,13 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends ffmpeg mesa-vulkan-drivers
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets -- -D warnings
+      - name: Download FFmpeg's Resolume-made DXV samples (for the DXV tests)
+        run: |
+          mkdir -p "$RUNNER_TEMP/dxv"
+          for f in dxv-na dxv-wa dxv3-hqna dxv3-hqwa dxv3-nqna dxv3-nqwa; do
+            curl -sSfL --retry 3 -o "$RUNNER_TEMP/dxv/$f.mov" "https://fate-suite.ffmpeg.org/dxv/$f.mov"
+          done
+          echo "DXV_SAMPLES=$RUNNER_TEMP/dxv" >> "$GITHUB_ENV"
       - run: cargo test
 
   build:

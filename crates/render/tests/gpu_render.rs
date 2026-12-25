@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use bitchboy_media::{open_clip, probe_clip};
+use bitchboy_media::{ColorMode, open_clip, probe_clip};
 use bitchboy_render::ClipRenderer;
 
 const W: u32 = 256;
@@ -34,14 +34,55 @@ fn make_clip(dir: &Path, name: &str, format: &str) -> Option<PathBuf> {
     ok.then_some(out)
 }
 
-fn ffmpeg_rgba(path: &Path) -> Vec<u8> {
+fn ffmpeg_raw(path: &Path, pix_fmt: &str) -> Vec<u8> {
     Command::new("ffmpeg")
         .args(["-v", "error", "-i"])
         .arg(path)
-        .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+        .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", pix_fmt, "-"])
         .output()
         .unwrap()
         .stdout
+}
+
+fn ffmpeg_rgba(path: &Path) -> Vec<u8> {
+    ffmpeg_raw(path, "rgba")
+}
+
+/// Reference RGBA for DXV high-quality clips. ffmpeg's own RGB conversion
+/// of YCoCg is wrong (it treats it like BT.601 YUV), so take its decoded
+/// Y, Cg, Co (and A) planes and convert them as YCoCg is defined.
+fn ycocg_reference(path: &Path, (w, h): (u32, u32), alpha: bool) -> Vec<u8> {
+    let (w, h) = (w as usize, h as usize);
+    let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
+    let raw = ffmpeg_raw(path, if alpha { "yuva420p" } else { "yuv420p" });
+    let (y, rest) = raw.split_at(w * h);
+    let (cg, rest) = rest.split_at(cw * ch);
+    let (co, a) = rest.split_at(cw * ch);
+    // The renderer samples the half-size chroma with linear filtering, so
+    // the reference does too.
+    let bilinear = |p: &[u8], x: usize, row: usize| -> f32 {
+        let fx = ((x as f32 + 0.5) / 2.0 - 0.5).clamp(0.0, (cw - 1) as f32);
+        let fy = ((row as f32 + 0.5) / 2.0 - 0.5).clamp(0.0, (ch - 1) as f32);
+        let (x0, y0) = (fx as usize, fy as usize);
+        let (x1, y1) = ((x0 + 1).min(cw - 1), (y0 + 1).min(ch - 1));
+        let (tx, ty) = (fx - x0 as f32, fy - y0 as f32);
+        let at = |xx: usize, yy: usize| p[yy * cw + xx] as f32;
+        let top = at(x0, y0) * (1.0 - tx) + at(x1, y0) * tx;
+        let bot = at(x0, y1) * (1.0 - tx) + at(x1, y1) * tx;
+        top * (1.0 - ty) + bot * ty
+    };
+    let mut out = Vec::with_capacity(w * h * 4);
+    for row in 0..h {
+        for x in 0..w {
+            let l = y[row * w + x] as f32;
+            let co = bilinear(co, x, row) - 128.0;
+            let cg = bilinear(cg, x, row) - 128.0;
+            let rgb = [l + co - cg, l + cg, l - co - cg];
+            out.extend(rgb.map(|v| v.round().clamp(0.0, 255.0) as u8));
+            out.push(if alpha { a[row * w + x] } else { 255 });
+        }
+    }
+    out
 }
 
 fn device(with_bc: bool) -> Option<(wgpu::Device, wgpu::Queue)> {
@@ -138,7 +179,12 @@ fn check(name: &str, format: &str, with_bc: bool) {
 fn compare(name: &str, dev: &wgpu::Device, queue: &wgpu::Queue, clip: &Path) {
     let info = probe_clip(clip).unwrap();
     let (w, h) = (info.width, info.height);
-    let reference = ffmpeg_rgba(clip);
+    let mode = open_clip(clip).unwrap().decode(0).unwrap().color;
+    let reference = match mode {
+        ColorMode::YCoCgPlanar => ycocg_reference(clip, (w, h), false),
+        ColorMode::YCoCgPlanarAlpha => ycocg_reference(clip, (w, h), true),
+        _ => ffmpeg_rgba(clip),
+    };
     let ours = render(dev, queue, clip, (w, h));
     // Compare RGB only; we draw alpha over black and output is opaque.
     let mut worst = 0u8;
